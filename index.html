@@ -43,9 +43,13 @@ label{display:flex;flex-direction:column;gap:4px;font-weight:500}
 <main>
 <div class="row">
   <div><h1>Bảng việc hàng ngày</h1><div class="meta" id="state">Đang tải…</div></div>
-  <div class="row"><button id="vList" class="on">Danh sách</button><button id="vBoard">Theo cột</button><button id="login" hidden>Đăng nhập Google</button><button id="add" class="main" disabled>+ Thêm việc</button></div>
+  <div class="row"><button id="vList" class="on">Danh sách</button><button id="vBoard">Theo cột</button><button id="unlock" hidden>Mở khoá sửa</button><button id="add" class="main" hidden>+ Thêm việc</button></div>
 </div>
 <div id="msg" role="alert"></div>
+<form id="gate" hidden>
+  <label class="wide">Mật khẩu sửa<input type="password" id="pass" required autocomplete="current-password"></label>
+  <div class="wide row"><button type="button" id="gateCancel">Huỷ</button><button class="main" id="gateOk">Mở khoá</button></div>
+</form>
 <form id="form" hidden>
   <label class="wide">Công việc<input id="name" required maxlength="300"></label>
   <label>Trạng thái<select id="status"></select></label>
@@ -66,7 +70,9 @@ label{display:flex;flex-direction:column;gap:4px;font-weight:500}
 const S=['Chưa làm','Đang làm','Chờ phản hồi','Hoàn thành'];
 const $=id=>document.getElementById(id);
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
-let col=null,tasks=[],view='list',filter=-1,editing=null,sure=false;
+let col=null,tasks=[],view='list',filter=-1,editing=null,sure=false,canEdit=false;
+// Tài khoản dùng chung để sửa (tạo trong Firebase Authentication). Mật khẩu KHÔNG ghi trong mã.
+const EDIT_EMAIL='bangviec@example.com';
 const pad=n=>String(n).padStart(2,'0');
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
 const vn=s=>s?String(s).split('-').reverse().join('/'):'';
@@ -79,6 +85,7 @@ function fail(e){$('msg').textContent='Không lưu được. Có thể bạn ch�
 function card(t){
   const c=el('div','card');
   c.append(el('b',null,t.name));
+  if(!canEdit)c.append(el('div','meta','Trạng thái: '+S[st(t)]));
   const sel=el('select','s'+st(t));sel.setAttribute('aria-label','Trạng thái');
   S.forEach((s,i)=>sel.add(new Option(s,i)));sel.value=st(t);
   sel.onchange=()=>{$('msg').textContent='';col.doc(t.id).update({status:Number(sel.value),updated:today()}).catch(e=>{sel.value=st(t);fail(e)})};
@@ -89,7 +96,7 @@ function card(t){
   const m=[t.assigned&&'Giao '+vn(t.assigned),t.due&&'Hạn '+vn(t.due),t.updated&&'Cập nhật ngày '+vn(t.updated)].filter(Boolean).join(' · ');
   c.append(el('div','meta',m));
   if(late(t))c.append(el('div','late','Quá hạn'));
-  c.append(bar);return c;
+  if(canEdit)c.append(bar);return c;
 }
 
 function render(){
@@ -105,7 +112,7 @@ function render(){
     v.className='list';
     const shown=tasks.filter(t=>filter<0||st(t)===filter);
     shown.forEach(t=>v.append(card(t)));
-    if(!shown.length)v.append(el('div','card',tasks.length?'Không có việc nào ở trạng thái này.':'Chưa có việc nào. Bấm "+ Thêm việc" để bắt đầu.'));
+    if(!shown.length)v.append(el('div','card',tasks.length?'Không có việc nào ở trạng thái này.':canEdit?'Chưa có việc nào. Bấm "+ Thêm việc" để bắt đầu.':'Chưa có việc nào.'));
   }else{
     v.className='board';
     S.forEach((s,i)=>{const c=el('div','col');c.append(el('b',null,s));tasks.filter(t=>st(t)===i).forEach(t=>c.append(card(t)));v.append(c)});
@@ -153,29 +160,48 @@ const firebaseConfig={
   appId:"1:335750115016:web:ca23823b925738dc38bffd"
 };
 
-let stop=null;
+const LOGIN_ERR={
+  'auth/invalid-credential':'Sai mật khẩu.',
+  'auth/invalid-login-credentials':'Sai mật khẩu.',
+  'auth/wrong-password':'Sai mật khẩu.',
+  'auth/user-not-found':'Chưa tạo tài khoản sửa trong Firebase.',
+  'auth/operation-not-allowed':'Chưa bật đăng nhập Email/Password trong Firebase.',
+  'auth/too-many-requests':'Thử sai nhiều lần. Hãy đợi một lúc rồi thử lại.',
+  'auth/network-request-failed':'Mất mạng. Hãy thử lại.'
+};
 function start(){
   if(!window.firebase){$('state').textContent='Không tải được Firebase. Hãy kiểm tra mạng rồi tải lại.';return}
-  if(firebaseConfig.apiKey==='DAN_API_KEY'){$('state').textContent='Trang chưa được cấu hình Firebase.';return}
   firebase.initializeApp(firebaseConfig);
   const auth=firebase.auth(),db=firebase.firestore();
-  $('login').onclick=()=>{
-    if(auth.currentUser){auth.signOut();return}
-    auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>{$('msg').textContent='Đăng nhập không thành công. Mã lỗi: '+(e&&e.code||'không rõ')+(e&&e.message?' - '+e.message:'');console.error(e)});
-  };
+  const closeGate=()=>{$('gate').hidden=true;$('pass').value=''};
+
+  // Xem: không cần đăng nhập
+  col=db.collection('tasks');
+  col.onSnapshot(q=>{
+    tasks=q.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.created||0)-(b.created||0));
+    $('state').textContent='Tự cập nhật khi có thay đổi';
+    render();
+  },e=>{$('state').textContent='Chưa đọc được dữ liệu. Chủ trang cần mở quyền xem trong Firebase. Mã lỗi: '+(e&&e.code||'không rõ');console.error(e)});
+
+  // Sửa: cần mật khẩu
   auth.onAuthStateChanged(user=>{
-    if(stop){stop();stop=null}
-    tasks=[];col=null;close();render();$('add').disabled=true;$('msg').textContent='';
-    $('login').hidden=false;$('login').textContent=user?'Đăng xuất':'Đăng nhập Google';
-    if(!user){$('state').textContent='Hãy đăng nhập để xem công việc.';return}
-    $('state').textContent='Đang tải…';
-    col=db.collection('tasks');
-    stop=col.onSnapshot(q=>{
-      tasks=q.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.created||0)-(b.created||0));
-      $('state').textContent='Đang đăng nhập: '+user.email;
-      $('add').disabled=false;render();
-    },e=>{$('state').textContent='Tài khoản '+user.email+' không có quyền xem, hoặc dữ liệu chưa cấu hình đúng.';console.error(e)});
+    canEdit=!!user&&user.email===EDIT_EMAIL;
+    $('unlock').hidden=false;$('unlock').textContent=canEdit?'Khoá lại':'Mở khoá sửa';
+    $('add').hidden=!canEdit;
+    if(!canEdit)close();
+    $('msg').textContent='';render();
   });
+  $('unlock').onclick=()=>{
+    if(canEdit){auth.signOut();return}
+    $('msg').textContent='';$('gate').hidden=false;$('pass').focus();
+  };
+  $('gateCancel').onclick=closeGate;
+  $('gate').onsubmit=async e=>{
+    e.preventDefault();$('gateOk').disabled=true;$('msg').textContent='';
+    try{await auth.signInWithEmailAndPassword(EDIT_EMAIL,$('pass').value);closeGate()}
+    catch(err){$('msg').textContent=LOGIN_ERR[err.code]||'Không mở khoá được. Mã lỗi: '+(err.code||'không rõ');console.error(err)}
+    $('gateOk').disabled=false;
+  };
 }
 start();
 </script>
