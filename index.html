@@ -161,7 +161,7 @@ function start(){
   const auth=firebase.auth(),db=firebase.firestore();
   $('login').onclick=()=>{
     if(auth.currentUser){auth.signOut();return}
-    auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>{$('msg').textContent='Đăng nhập không thành công. Hãy mở bằng Chrome hoặc Safari rồi thử lại.';console.error(e)});
+    auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>{$('msg').textContent='Đăng nhập không thành công. Mã lỗi: '+(e&&e.code||'không rõ')+(e&&e.message?' - '+e.message:'');console.error(e)});
   };
   auth.onAuthStateChanged(user=>{
     if(stop){stop();stop=null}
