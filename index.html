@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bảng việc hàng ngày</title>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f8;color:#14213d;font:14px/1.5 'Be Vietnam Pro',system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:24px 16px 48px;display:flex;flex-direction:column;gap:16px}
+h1{margin:0;font-size:26px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:42px;padding:0 16px;border-radius:8px;border:1px solid #14213d;background:#fff;cursor:pointer;font-weight:500}
+button.on,button.main{background:#14213d;color:#fff}
+button:disabled{opacity:.5;cursor:default}
+input,select,textarea{width:100%;min-height:42px;padding:8px 10px;border:1px solid #94a3b8;border-radius:8px;background:#fff}
+textarea{min-height:64px;resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{height:auto;padding:12px 16px;text-align:left;border:2px solid transparent}
+.stat b{display:block;font-size:30px}
+.stat.on{background:inherit;color:#14213d;border-color:#14213d}
+.s0{background:#e2e8f0}.s1{background:#dbeafe}.s2{background:#fef3c7}.s3{background:#dcfce7}
+.stat.s0.on{background:#e2e8f0}.stat.s1.on{background:#dbeafe}.stat.s2.on{background:#fef3c7}.stat.s3.on{background:#dcfce7}
+.summary{background:#14213d;color:#fff;border-radius:12px;padding:16px 20px}
+.summary div{overflow-wrap:anywhere}
+.card{background:#fff;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}
+.list{display:flex;flex-direction:column;gap:10px}
+.board{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;align-items:start}
+.col{background:#e7ebf0;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.meta{color:#475569;font-size:13px}
+.late{color:#b91c1c;font-weight:700}
+.card select{width:auto}
+form{background:#fff;border-radius:12px;padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+form .wide{grid-column:1/-1}
+label{display:flex;flex-direction:column;gap:4px;font-weight:500}
+[hidden]{display:none!important}
+#msg{color:#b91c1c;font-weight:500}
+</style>
+</head>
+<body>
+<main>
+<div class="row">
+  <div><h1>Bảng việc hàng ngày</h1><div class="meta" id="state">Đang tải…</div></div>
+  <div class="row"><button id="vList" class="on">Danh sách</button><button id="vBoard">Theo cột</button><button id="login" hidden>Đăng nhập Google</button><button id="add" class="main" disabled>+ Thêm việc</button></div>
+</div>
+<div id="msg" role="alert"></div>
+<form id="form" hidden>
+  <label class="wide">Công việc<input id="name" required maxlength="300"></label>
+  <label>Trạng thái<select id="status"></select></label>
+  <label>Ngày giao<input type="date" id="assigned"></label>
+  <label>Hạn<input type="date" id="due"></label>
+  <label class="wide">Cập nhật mới nhất<textarea id="note" maxlength="2000"></textarea></label>
+  <label class="wide">Sếp ghi chú<textarea id="boss" maxlength="2000"></textarea></label>
+  <div class="wide row"><button type="button" id="del">Xoá việc này</button><div class="row"><button type="button" id="cancel">Huỷ</button><button class="main" id="save">Lưu</button></div></div>
+</form>
+<div class="stats" id="stats"></div>
+<div class="summary" id="summary"></div>
+<div id="view"></div>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+const S=['Chưa làm','Đang làm','Chờ phản hồi','Hoàn thành'];
+const $=id=>document.getElementById(id);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+let col=null,tasks=[],view='list',filter=-1,editing=null,sure=false;
+const pad=n=>String(n).padStart(2,'0');
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const vn=s=>s?String(s).split('-').reverse().join('/'):'';
+const st=t=>S[t.status]?Number(t.status):0;
+const late=t=>t.due&&st(t)!==3&&t.due<today();
+S.forEach((s,i)=>$('status').add(new Option(s,i)));
+
+function fail(e){$('msg').textContent='Không lưu được. Có thể bạn chỉ có quyền xem, hoặc mạng bị gián đoạn. Hãy thử lại.';console.error(e)}
+
+function card(t){
+  const c=el('div','card');
+  c.append(el('b',null,t.name));
+  const sel=el('select','s'+st(t));sel.setAttribute('aria-label','Trạng thái');
+  S.forEach((s,i)=>sel.add(new Option(s,i)));sel.value=st(t);
+  sel.onchange=()=>{$('msg').textContent='';col.doc(t.id).update({status:Number(sel.value),updated:today()}).catch(e=>{sel.value=st(t);fail(e)})};
+  const edit=el('button',null,'Sửa / cập nhật');edit.onclick=()=>open(t);
+  const bar=el('div','row');bar.append(sel,edit);
+  if(t.note)c.append(el('div',null,'Cập nhật: '+t.note));
+  if(t.boss)c.append(el('div',null,'Sếp ghi chú: '+t.boss));
+  const m=[t.assigned&&'Giao '+vn(t.assigned),t.due&&'Hạn '+vn(t.due),t.updated&&'Cập nhật ngày '+vn(t.updated)].filter(Boolean).join(' · ');
+  c.append(el('div','meta',m));
+  if(late(t))c.append(el('div','late','Quá hạn'));
+  c.append(bar);return c;
+}
+
+function render(){
+  const stats=$('stats');stats.replaceChildren();
+  S.forEach((s,i)=>{const b=el('button','stat s'+i+(filter===i?' on':''));b.append(el('b',null,tasks.filter(t=>st(t)===i).length),el('span',null,s));b.onclick=()=>{filter=filter===i?-1:i;render()};stats.append(b)});
+  const names=f=>tasks.filter(f).map(t=>t.name).join('; ')||'Không có';
+  const sum=$('summary');sum.replaceChildren(el('b',null,'Tóm tắt cho sếp'),
+    el('div',null,'Hoàn thành, cập nhật hôm nay: '+names(t=>st(t)===3&&t.updated===today())),
+    el('div',null,'Đang chờ phản hồi: '+names(t=>st(t)===2)),
+    el('div',null,'Quá hạn: '+names(late)));
+  const v=$('view');v.replaceChildren();
+  if(view==='list'){
+    v.className='list';
+    const shown=tasks.filter(t=>filter<0||st(t)===filter);
+    shown.forEach(t=>v.append(card(t)));
+    if(!shown.length)v.append(el('div','card',tasks.length?'Không có việc nào ở trạng thái này.':'Chưa có việc nào. Bấm "+ Thêm việc" để bắt đầu.'));
+  }else{
+    v.className='board';
+    S.forEach((s,i)=>{const c=el('div','col');c.append(el('b',null,s));tasks.filter(t=>st(t)===i).forEach(t=>c.append(card(t)));v.append(c)});
+  }
+  $('vList').className=view==='list'?'on':'';$('vBoard').className=view==='board'?'on':'';
+}
+
+function open(t){
+  editing=t?t.id:null;sure=false;$('form').hidden=false;$('msg').textContent='';
+  for(const k of ['name','note','boss','due','assigned'])$(k).value=t?t[k]||'':'';
+  if(!t)$('assigned').value=today();
+  $('status').value=t?st(t):0;
+  $('del').hidden=!t;$('del').textContent='Xoá việc này';
+  $('form').scrollIntoView({block:'start'});$('name').focus();
+}
+const close=()=>{$('form').hidden=true;editing=null};
+$('add').onclick=()=>open(null);
+$('cancel').onclick=close;
+$('vList').onclick=()=>{view='list';render()};
+$('vBoard').onclick=()=>{view='board';render()};
+$('form').onsubmit=async e=>{
+  e.preventDefault();
+  const d={status:Number($('status').value),updated:today()};
+  for(const k of ['name','note','boss','due','assigned'])d[k]=$(k).value.trim();
+  if(!d.name)return;
+  $('save').disabled=true;
+  try{
+    if(editing)await col.doc(editing).update(d);
+    else{d.created=Date.now();await col.doc('t'+d.created+Math.random().toString(36).slice(2,6)).set(d)}
+    close();
+  }catch(err){fail(err)}
+  $('save').disabled=false;
+};
+$('del').onclick=async()=>{
+  if(!sure){sure=true;$('del').textContent='Bấm lần nữa để xoá hẳn';return}
+  try{await col.doc(editing).delete();close()}catch(e){fail(e)}
+};
+
+render();
+// DÁN CẤU HÌNH FIREBASE CỦA BẠN VÀO ĐÂY (Project settings > Your apps > Web)
+const firebaseConfig={
+  apiKey:"DAN_API_KEY",
+  authDomain:"DAN_PROJECT_ID.firebaseapp.com",
+  projectId:"DAN_PROJECT_ID",
+  appId:"DAN_APP_ID"
+};
+
+let stop=null;
+function start(){
+  if(!window.firebase){$('state').textContent='Không tải được Firebase. Hãy kiểm tra mạng rồi tải lại.';return}
+  if(firebaseConfig.apiKey==='DAN_API_KEY'){$('state').textContent='Trang chưa được cấu hình Firebase.';return}
+  firebase.initializeApp(firebaseConfig);
+  const auth=firebase.auth(),db=firebase.firestore();
+  $('login').onclick=()=>{
+    if(auth.currentUser){auth.signOut();return}
+    auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>{$('msg').textContent='Đăng nhập không thành công. Hãy mở bằng Chrome hoặc Safari rồi thử lại.';console.error(e)});
+  };
+  auth.onAuthStateChanged(user=>{
+    if(stop){stop();stop=null}
+    tasks=[];col=null;close();render();$('add').disabled=true;$('msg').textContent='';
+    $('login').hidden=false;$('login').textContent=user?'Đăng xuất':'Đăng nhập Google';
+    if(!user){$('state').textContent='Hãy đăng nhập để xem công việc.';return}
+    $('state').textContent='Đang tải…';
+    col=db.collection('tasks');
+    stop=col.onSnapshot(q=>{
+      tasks=q.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.created||0)-(b.created||0));
+      $('state').textContent='Đang đăng nhập: '+user.email;
+      $('add').disabled=false;render();
+    },e=>{$('state').textContent='Tài khoản '+user.email+' không có quyền xem, hoặc dữ liệu chưa cấu hình đúng.';console.error(e)});
+  });
+}
+start();
+</script>
+</body>
+</html>
