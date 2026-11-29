@@ -31,6 +31,7 @@ textarea{min-height:64px;resize:vertical}
 .col{background:#e7ebf0;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
 .meta{color:#475569;font-size:13px}
 .late{color:#b91c1c;font-weight:700}
+.who{font-weight:500}
 .card select{width:auto}
 form{background:#fff;border-radius:12px;padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 form .wide{grid-column:1/-1}
@@ -43,7 +44,7 @@ label{display:flex;flex-direction:column;gap:4px;font-weight:500}
 <main>
 <div class="row">
   <div><h1>Bảng việc hàng ngày</h1><div class="meta" id="state">Đang tải…</div></div>
-  <div class="row"><button id="vList" class="on">Danh sách</button><button id="vBoard">Theo cột</button><button id="unlock" hidden>Mở khoá sửa</button><button id="add" class="main" hidden>+ Thêm việc</button></div>
+  <div class="row"><button id="vList" class="on">Danh sách</button><button id="vBoard">Theo trạng thái</button><button id="vWho">Theo nhân sự</button><button id="unlock" hidden>Mở khoá sửa</button><button id="add" class="main" hidden>+ Thêm việc</button></div>
 </div>
 <div id="msg" role="alert"></div>
 <form id="gate" hidden>
@@ -52,6 +53,7 @@ label{display:flex;flex-direction:column;gap:4px;font-weight:500}
 </form>
 <form id="form" hidden>
   <label class="wide">Công việc<input id="name" required maxlength="300"></label>
+  <label>Người phụ trách<input id="who" list="people" maxlength="40" placeholder="Tên nhân sự" autocomplete="off"><datalist id="people"></datalist></label>
   <label>Trạng thái<select id="status"></select></label>
   <label>Ngày giao<input type="date" id="assigned"></label>
   <label>Hạn<input type="date" id="due"></label>
@@ -79,12 +81,20 @@ const vn=s=>s?String(s).split('-').reverse().join('/'):'';
 const st=t=>S[t.status]?Number(t.status):0;
 const late=t=>t.due&&st(t)!==3&&t.due<today();
 S.forEach((s,i)=>$('status').add(new Option(s,i)));
+const clean=s=>String(s||'').normalize('NFC').replace(/\s+/g,' ').trim();
+const key=s=>clean(s).toLocaleLowerCase('vi');
+function people(){
+  const m=new Map();
+  tasks.forEach(t=>{const k=key(t.who);if(k&&!m.has(k))m.set(k,clean(t.who))});
+  return [...m].sort((a,b)=>a[1].localeCompare(b[1],'vi'));
+}
 
 function fail(e){$('msg').textContent='Không lưu được. Có thể bạn chỉ có quyền xem, hoặc mạng bị gián đoạn. Hãy thử lại.';console.error(e)}
 
-function card(t){
+function card(t,hideWho){
   const c=el('div','card');
   c.append(el('b',null,t.name));
+  if(!hideWho)c.append(el('div','who','Phụ trách: '+(clean(t.who)||'Chưa phân công')));
   if(!canEdit)c.append(el('div','meta','Trạng thái: '+S[st(t)]));
   const sel=el('select','s'+st(t));sel.setAttribute('aria-label','Trạng thái');
   S.forEach((s,i)=>sel.add(new Option(s,i)));sel.value=st(t);
@@ -102,27 +112,46 @@ function card(t){
 function render(){
   const stats=$('stats');stats.replaceChildren();
   S.forEach((s,i)=>{const b=el('button','stat s'+i+(filter===i?' on':''));b.append(el('b',null,tasks.filter(t=>st(t)===i).length),el('span',null,s));b.onclick=()=>{filter=filter===i?-1:i;render()};stats.append(b)});
-  const names=f=>tasks.filter(f).map(t=>t.name).join('; ')||'Không có';
+  const names=f=>tasks.filter(f).map(t=>t.name+(clean(t.who)?' ('+clean(t.who)+')':'')).join('; ')||'Không có';
   const sum=$('summary');sum.replaceChildren(el('b',null,'Tóm tắt cho sếp'),
     el('div',null,'Hoàn thành, cập nhật hôm nay: '+names(t=>st(t)===3&&t.updated===today())),
     el('div',null,'Đang chờ phản hồi: '+names(t=>st(t)===2)),
     el('div',null,'Quá hạn: '+names(late)));
+  $('people').replaceChildren(...people().map(([,n])=>new Option(n)));
   const v=$('view');v.replaceChildren();
+  const empty=canEdit?'Chưa có việc nào. Bấm "+ Thêm việc" để bắt đầu.':'Chưa có việc nào.';
   if(view==='list'){
     v.className='list';
     const shown=tasks.filter(t=>filter<0||st(t)===filter);
     shown.forEach(t=>v.append(card(t)));
-    if(!shown.length)v.append(el('div','card',tasks.length?'Không có việc nào ở trạng thái này.':canEdit?'Chưa có việc nào. Bấm "+ Thêm việc" để bắt đầu.':'Chưa có việc nào.'));
-  }else{
+    if(!shown.length)v.append(el('div','card',tasks.length?'Không có việc nào ở trạng thái này.':empty));
+  }else if(view==='board'){
     v.className='board';
     S.forEach((s,i)=>{const c=el('div','col');c.append(el('b',null,s));tasks.filter(t=>st(t)===i).forEach(t=>c.append(card(t)));v.append(c)});
+  }else if(!tasks.length){
+    v.className='list';v.append(el('div','card',empty));
+  }else{
+    // Mỗi nhân sự một cột
+    v.className='board';
+    const groups=people();
+    if(tasks.some(t=>!key(t.who)))groups.push(['','Chưa phân công']);
+    groups.forEach(([k,name])=>{
+      const mine=tasks.filter(t=>key(t.who)===k);
+      const todo=mine.filter(t=>st(t)!==3).length,over=mine.filter(late).length;
+      const c=el('div','col');
+      c.append(el('b',null,name),el('div','meta','Còn '+todo+' việc'+(over?' · '+over+' quá hạn':'')));
+      const shown=mine.filter(t=>filter<0||st(t)===filter).sort((a,b)=>(st(a)===3)-(st(b)===3));
+      shown.forEach(t=>c.append(card(t,true)));
+      if(!shown.length)c.append(el('div','meta','Không có việc ở trạng thái này.'));
+      v.append(c);
+    });
   }
-  $('vList').className=view==='list'?'on':'';$('vBoard').className=view==='board'?'on':'';
+  $('vList').className=view==='list'?'on':'';$('vBoard').className=view==='board'?'on':'';$('vWho').className=view==='who'?'on':'';
 }
 
 function open(t){
   editing=t?t.id:null;sure=false;$('form').hidden=false;$('msg').textContent='';
-  for(const k of ['name','note','boss','due','assigned'])$(k).value=t?t[k]||'':'';
+  for(const k of ['name','who','note','boss','due','assigned'])$(k).value=t?t[k]||'':'';
   if(!t)$('assigned').value=today();
   $('status').value=t?st(t):0;
   $('del').hidden=!t;$('del').textContent='Xoá việc này';
@@ -133,10 +162,12 @@ $('add').onclick=()=>open(null);
 $('cancel').onclick=close;
 $('vList').onclick=()=>{view='list';render()};
 $('vBoard').onclick=()=>{view='board';render()};
+$('vWho').onclick=()=>{view='who';render()};
 $('form').onsubmit=async e=>{
   e.preventDefault();
   const d={status:Number($('status').value),updated:today()};
   for(const k of ['name','note','boss','due','assigned'])d[k]=$(k).value.trim();
+  d.who=clean($('who').value);
   if(!d.name)return;
   $('save').disabled=true;
   try{
