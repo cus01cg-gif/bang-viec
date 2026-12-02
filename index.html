@@ -33,7 +33,7 @@ textarea{min-height:64px;resize:vertical}
 .late{color:#b91c1c;font-weight:700}
 .who{font-weight:500}
 #period{background:#fff;border-radius:12px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
-#pLabel{min-width:170px;text-align:center}
+#pLabel{min-width:200px;text-align:center;font-size:18px}
 label.chk{flex-direction:row;align-items:center;gap:8px;font-weight:400}
 .chk input{width:auto;min-height:0}
 #pHint{flex-basis:100%}
@@ -224,7 +224,7 @@ $('vList').onclick=()=>{view='list';render()};
 $('vBoard').onclick=()=>{view='board';render()};
 $('vWho').onclick=()=>{view='who';render()};
 $('vHidden').onclick=()=>{view='hidden';render()};
-const setMode=m=>{pmode=m;pref=new Date();render()};
+const setMode=m=>{pmode=m;pref=new Date();if(m!=='all')view='who';render()};
 $('pAll').onclick=()=>setMode('all');$('pWeek').onclick=()=>setMode('week');$('pMonth').onclick=()=>setMode('month');
 $('pPrev').onclick=()=>shift(-1);$('pNext').onclick=()=>shift(1);$('pNow').onclick=()=>{pref=new Date();render()};
 $('pHid').onchange=()=>{inclHidden=$('pHid').checked;render()};
