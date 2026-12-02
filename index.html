@@ -44,7 +44,7 @@ label{display:flex;flex-direction:column;gap:4px;font-weight:500}
 <main>
 <div class="row">
   <div><h1>Bảng việc hàng ngày</h1><div class="meta" id="state">Đang tải…</div></div>
-  <div class="row"><button id="vList" class="on">Danh sách</button><button id="vBoard">Theo trạng thái</button><button id="vWho">Theo nhân sự</button><button id="unlock" hidden>Mở khoá sửa</button><button id="add" class="main" hidden>+ Thêm việc</button></div>
+  <div class="row"><button id="vList" class="on">Danh sách</button><button id="vBoard">Theo trạng thái</button><button id="vWho">Theo nhân sự</button><button id="vHidden">Đã ẩn</button><button id="unlock" hidden>Mở khoá sửa</button><button id="add" class="main" hidden>+ Thêm việc</button></div>
 </div>
 <div id="msg" role="alert"></div>
 <form id="gate" hidden>
@@ -72,20 +72,21 @@ label{display:flex;flex-direction:column;gap:4px;font-weight:500}
 const S=['Chưa làm','Đang làm','Chờ phản hồi','Hoàn thành'];
 const $=id=>document.getElementById(id);
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
-let col=null,tasks=[],view='list',filter=-1,editing=null,sure=false,canEdit=false;
+let col=null,all=[],tasks=[],view='list',filter=-1,editing=null,sure=false,canEdit=false;
 // Tài khoản dùng chung để sửa (tạo trong Firebase Authentication). Mật khẩu KHÔNG ghi trong mã.
 const EDIT_EMAIL='bangviec@example.com';
 const pad=n=>String(n).padStart(2,'0');
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
 const vn=s=>s?String(s).split('-').reverse().join('/'):'';
 const st=t=>S[t.status]?Number(t.status):0;
+const isHid=t=>t.hidden===true;
 const late=t=>t.due&&st(t)!==3&&t.due<today();
 S.forEach((s,i)=>$('status').add(new Option(s,i)));
 const clean=s=>String(s||'').normalize('NFC').replace(/\s+/g,' ').trim();
 const key=s=>clean(s).toLocaleLowerCase('vi');
-function people(){
+function people(list=tasks){
   const m=new Map();
-  tasks.forEach(t=>{const k=key(t.who);if(k&&!m.has(k))m.set(k,clean(t.who))});
+  list.forEach(t=>{const k=key(t.who);if(k&&!m.has(k))m.set(k,clean(t.who))});
   return [...m].sort((a,b)=>a[1].localeCompare(b[1],'vi'));
 }
 
@@ -100,7 +101,11 @@ function card(t,hideWho){
   S.forEach((s,i)=>sel.add(new Option(s,i)));sel.value=st(t);
   sel.onchange=()=>{$('msg').textContent='';col.doc(t.id).update({status:Number(sel.value),updated:today()}).catch(e=>{sel.value=st(t);fail(e)})};
   const edit=el('button',null,'Sửa / cập nhật');edit.onclick=()=>open(t);
-  const bar=el('div','row');bar.append(sel,edit);
+  const hid=isHid(t);
+  const hideBtn=el('button',null,hid?'Khôi phục':'Ẩn');
+  hideBtn.title=hid?'Đưa việc này trở lại danh sách':'Ẩn khỏi danh sách, không xoá';
+  hideBtn.onclick=()=>{$('msg').textContent='';hideBtn.disabled=true;col.doc(t.id).update({hidden:!hid}).catch(e=>{hideBtn.disabled=false;fail(e)})};
+  const bar=el('div','row');bar.append(sel,edit,hideBtn);
   if(t.note)c.append(el('div',null,'Cập nhật: '+t.note));
   if(t.boss)c.append(el('div',null,'Sếp ghi chú: '+t.boss));
   const m=[t.assigned&&'Giao '+vn(t.assigned),t.due&&'Hạn '+vn(t.due),t.updated&&'Cập nhật ngày '+vn(t.updated)].filter(Boolean).join(' · ');
@@ -110,6 +115,9 @@ function card(t,hideWho){
 }
 
 function render(){
+  const hiddenTasks=all.filter(isHid);
+  $('stats').hidden=$('summary').hidden=view==='hidden';
+  $('vHidden').textContent='Đã ẩn ('+hiddenTasks.length+')';
   const stats=$('stats');stats.replaceChildren();
   S.forEach((s,i)=>{const b=el('button','stat s'+i+(filter===i?' on':''));b.append(el('b',null,tasks.filter(t=>st(t)===i).length),el('span',null,s));b.onclick=()=>{filter=filter===i?-1:i;render()};stats.append(b)});
   const names=f=>tasks.filter(f).map(t=>t.name+(clean(t.who)?' ('+clean(t.who)+')':'')).join('; ')||'Không có';
@@ -117,10 +125,15 @@ function render(){
     el('div',null,'Hoàn thành, cập nhật hôm nay: '+names(t=>st(t)===3&&t.updated===today())),
     el('div',null,'Đang chờ phản hồi: '+names(t=>st(t)===2)),
     el('div',null,'Quá hạn: '+names(late)));
-  $('people').replaceChildren(...people().map(([,n])=>new Option(n)));
+  $('people').replaceChildren(...people(all).map(([,n])=>new Option(n)));
   const v=$('view');v.replaceChildren();
-  const empty=canEdit?'Chưa có việc nào. Bấm "+ Thêm việc" để bắt đầu.':'Chưa có việc nào.';
-  if(view==='list'){
+  const empty=hiddenTasks.length?'Không còn việc nào đang hiện. Xem lại ở mục "Đã ẩn".':canEdit?'Chưa có việc nào. Bấm "+ Thêm việc" để bắt đầu.':'Chưa có việc nào.';
+  if(view==='hidden'){
+    v.className='list';
+    if(hiddenTasks.length)v.append(el('div','meta','Việc đã ẩn không tính vào số liệu và tóm tắt. Dữ liệu vẫn được giữ lại.'));
+    hiddenTasks.forEach(t=>v.append(card(t)));
+    if(!hiddenTasks.length)v.append(el('div','card','Chưa có việc nào bị ẩn.'));
+  }else if(view==='list'){
     v.className='list';
     const shown=tasks.filter(t=>filter<0||st(t)===filter);
     shown.forEach(t=>v.append(card(t)));
@@ -146,7 +159,7 @@ function render(){
       v.append(c);
     });
   }
-  $('vList').className=view==='list'?'on':'';$('vBoard').className=view==='board'?'on':'';$('vWho').className=view==='who'?'on':'';
+  $('vList').className=view==='list'?'on':'';$('vBoard').className=view==='board'?'on':'';$('vWho').className=view==='who'?'on':'';$('vHidden').className=view==='hidden'?'on':'';
 }
 
 function open(t){
@@ -163,6 +176,7 @@ $('cancel').onclick=close;
 $('vList').onclick=()=>{view='list';render()};
 $('vBoard').onclick=()=>{view='board';render()};
 $('vWho').onclick=()=>{view='who';render()};
+$('vHidden').onclick=()=>{view='hidden';render()};
 $('form').onsubmit=async e=>{
   e.preventDefault();
   const d={status:Number($('status').value),updated:today()};
@@ -209,7 +223,8 @@ function start(){
   // Xem: không cần đăng nhập
   col=db.collection('tasks');
   col.onSnapshot(q=>{
-    tasks=q.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.created||0)-(b.created||0));
+    all=q.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.created||0)-(b.created||0));
+    tasks=all.filter(t=>!isHid(t));
     $('state').textContent='Tự cập nhật khi có thay đổi';
     render();
   },e=>{$('state').textContent='Chưa đọc được dữ liệu. Chủ trang cần mở quyền xem trong Firebase. Mã lỗi: '+(e&&e.code||'không rõ');console.error(e)});
