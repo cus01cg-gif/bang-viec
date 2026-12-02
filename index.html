@@ -32,6 +32,11 @@ textarea{min-height:64px;resize:vertical}
 .meta{color:#475569;font-size:13px}
 .late{color:#b91c1c;font-weight:700}
 .who{font-weight:500}
+#period{background:#fff;border-radius:12px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+#pLabel{min-width:170px;text-align:center}
+label.chk{flex-direction:row;align-items:center;gap:8px;font-weight:400}
+.chk input{width:auto;min-height:0}
+#pHint{flex-basis:100%}
 .card select{width:auto}
 form{background:#fff;border-radius:12px;padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 form .wide{grid-column:1/-1}
@@ -61,6 +66,12 @@ label{display:flex;flex-direction:column;gap:4px;font-weight:500}
   <label class="wide">Sếp ghi chú<textarea id="boss" maxlength="2000"></textarea></label>
   <div class="wide row"><button type="button" id="del">Xoá việc này</button><div class="row"><button type="button" id="cancel">Huỷ</button><button class="main" id="save">Lưu</button></div></div>
 </form>
+<div id="period">
+  <div class="row"><button id="pAll" class="on">Tất cả</button><button id="pWeek">Tuần</button><button id="pMonth">Tháng</button></div>
+  <div class="row" id="pNav" hidden><button id="pPrev">‹ Trước</button><b id="pLabel"></b><button id="pNext">Sau ›</button><button id="pNow">Hôm nay</button></div>
+  <label class="chk" id="pHidWrap" hidden><input type="checkbox" id="pHid" checked>Gồm cả việc đã ẩn</label>
+  <div class="meta" id="pHint" hidden>Gồm việc đang làm trong kỳ (từ ngày giao đến ngày hoàn thành, hoặc đến hôm nay nếu chưa xong) và việc có hạn trong kỳ.</div>
+</div>
 <div class="stats" id="stats"></div>
 <div class="summary" id="summary"></div>
 <div id="view"></div>
@@ -73,6 +84,7 @@ const S=['Chưa làm','Đang làm','Chờ phản hồi','Hoàn thành'];
 const $=id=>document.getElementById(id);
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 let col=null,all=[],tasks=[],view='list',filter=-1,editing=null,sure=false,canEdit=false;
+let pmode='all',pref=new Date(),inclHidden=true;
 // Tài khoản dùng chung để sửa (tạo trong Firebase Authentication). Mật khẩu KHÔNG ghi trong mã.
 const EDIT_EMAIL='bangviec@example.com';
 const pad=n=>String(n).padStart(2,'0');
@@ -90,6 +102,24 @@ function people(list=tasks){
   return [...m].sort((a,b)=>a[1].localeCompare(b[1],'vi'));
 }
 
+const iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+function range(){
+  if(pmode==='all')return null;
+  const y=pref.getFullYear(),m=pref.getMonth(),d=pref.getDate();
+  if(pmode==='week'){const w=(pref.getDay()+6)%7;return [iso(new Date(y,m,d-w)),iso(new Date(y,m,d-w+6))]}
+  return [iso(new Date(y,m,1)),iso(new Date(y,m+1,0))];
+}
+// Việc "đang làm" từ ngày giao đến ngày hoàn thành (hoặc đến hôm nay nếu chưa xong)
+const startOf=t=>t.assigned||(t.created?iso(new Date(t.created)):t.updated||'');
+const endOf=t=>{const a=startOf(t),b=st(t)===3?(t.doneAt||t.updated||a):today();return b<a?a:b};
+const inRange=(t,r)=>{const a=startOf(t);return !!(a&&a<=r[1]&&endOf(t)>=r[0])||!!(t.due&&t.due>=r[0]&&t.due<=r[1])};
+function periodLabel(r){
+  const cur=r[0]<=today()&&today()<=r[1];
+  const L=pmode==='month'?'Tháng '+(pref.getMonth()+1)+'/'+pref.getFullYear():'Tuần '+vn(r[0]).slice(0,5)+' – '+vn(r[1]);
+  return L+(cur?' (hiện tại)':'');
+}
+const shift=n=>{const y=pref.getFullYear(),m=pref.getMonth(),d=pref.getDate();pref=pmode==='week'?new Date(y,m,d+7*n):new Date(y,m+n,1);render()};
+
 function fail(e){$('msg').textContent='Không lưu được. Có thể bạn chỉ có quyền xem, hoặc mạng bị gián đoạn. Hãy thử lại.';console.error(e)}
 
 function card(t,hideWho){
@@ -99,7 +129,7 @@ function card(t,hideWho){
   if(!canEdit)c.append(el('div','meta','Trạng thái: '+S[st(t)]));
   const sel=el('select','s'+st(t));sel.setAttribute('aria-label','Trạng thái');
   S.forEach((s,i)=>sel.add(new Option(s,i)));sel.value=st(t);
-  sel.onchange=()=>{$('msg').textContent='';col.doc(t.id).update({status:Number(sel.value),updated:today()}).catch(e=>{sel.value=st(t);fail(e)})};
+  sel.onchange=()=>{$('msg').textContent='';col.doc(t.id).update({status:Number(sel.value),updated:today(),doneAt:Number(sel.value)===3?today():''}).catch(e=>{sel.value=st(t);fail(e)})};
   const edit=el('button',null,'Sửa / cập nhật');edit.onclick=()=>open(t);
   const hid=isHid(t);
   const hideBtn=el('button',null,hid?'Khôi phục':'Ẩn');
@@ -108,7 +138,7 @@ function card(t,hideWho){
   const bar=el('div','row');bar.append(sel,edit,hideBtn);
   if(t.note)c.append(el('div',null,'Cập nhật: '+t.note));
   if(t.boss)c.append(el('div',null,'Sếp ghi chú: '+t.boss));
-  const m=[t.assigned&&'Giao '+vn(t.assigned),t.due&&'Hạn '+vn(t.due),t.updated&&'Cập nhật ngày '+vn(t.updated)].filter(Boolean).join(' · ');
+  const m=[t.assigned&&'Giao '+vn(t.assigned),t.due&&'Hạn '+vn(t.due),t.updated&&'Cập nhật ngày '+vn(t.updated),st(t)===3&&t.doneAt&&'Xong '+vn(t.doneAt)].filter(Boolean).join(' · ');
   c.append(el('div','meta',m));
   if(late(t))c.append(el('div','late','Quá hạn'));
   if(canEdit)c.append(bar);return c;
@@ -116,18 +146,35 @@ function card(t,hideWho){
 
 function render(){
   const hiddenTasks=all.filter(isHid);
-  $('stats').hidden=$('summary').hidden=view==='hidden';
+  const rng=range();
+  const T=rng?(inclHidden?all:tasks).filter(t=>inRange(t,rng)):tasks;
+  $('stats').hidden=$('summary').hidden=$('period').hidden=view==='hidden';
   $('vHidden').textContent='Đã ẩn ('+hiddenTasks.length+')';
+  $('pAll').className=rng?'':'on';$('pWeek').className=pmode==='week'?'on':'';$('pMonth').className=pmode==='month'?'on':'';
+  $('pNav').hidden=$('pHidWrap').hidden=$('pHint').hidden=!rng;
+  if(rng)$('pLabel').textContent=periodLabel(rng);
   const stats=$('stats');stats.replaceChildren();
-  S.forEach((s,i)=>{const b=el('button','stat s'+i+(filter===i?' on':''));b.append(el('b',null,tasks.filter(t=>st(t)===i).length),el('span',null,s));b.onclick=()=>{filter=filter===i?-1:i;render()};stats.append(b)});
-  const names=f=>tasks.filter(f).map(t=>t.name+(clean(t.who)?' ('+clean(t.who)+')':'')).join('; ')||'Không có';
-  const sum=$('summary');sum.replaceChildren(el('b',null,'Tóm tắt cho sếp'),
-    el('div',null,'Hoàn thành, cập nhật hôm nay: '+names(t=>st(t)===3&&t.updated===today())),
-    el('div',null,'Đang chờ phản hồi: '+names(t=>st(t)===2)),
-    el('div',null,'Quá hạn: '+names(late)));
+  S.forEach((s,i)=>{const b=el('button','stat s'+i+(filter===i?' on':''));b.append(el('b',null,T.filter(t=>st(t)===i).length),el('span',null,s));b.onclick=()=>{filter=filter===i?-1:i;render()};stats.append(b)});
+  const who=t=>clean(t.who)?' ('+clean(t.who)+')':'';
+  const names=f=>T.filter(f).map(t=>t.name+who(t)).join('; ')||'Không có';
+  const count=f=>{const a=T.filter(f);return a.length?'('+a.length+') '+a.map(t=>t.name+who(t)).join('; '):'Không có'};
+  const sum=$('summary');
+  if(rng){
+    const inP=d=>d>=rng[0]&&d<=rng[1];
+    sum.replaceChildren(el('b',null,'Tổng quan: '+periodLabel(rng)),
+      el('div',null,'Giao trong kỳ: '+count(t=>inP(startOf(t)))),
+      el('div',null,'Hoàn thành trong kỳ: '+count(t=>st(t)===3&&inP(endOf(t)))),
+      el('div',null,'Chưa xong: '+count(t=>st(t)!==3)),
+      el('div',null,'Quá hạn: '+count(late)));
+  }else{
+    sum.replaceChildren(el('b',null,'Tóm tắt cho sếp'),
+      el('div',null,'Hoàn thành, cập nhật hôm nay: '+names(t=>st(t)===3&&t.updated===today())),
+      el('div',null,'Đang chờ phản hồi: '+names(t=>st(t)===2)),
+      el('div',null,'Quá hạn: '+names(late)));
+  }
   $('people').replaceChildren(...people(all).map(([,n])=>new Option(n)));
   const v=$('view');v.replaceChildren();
-  const empty=hiddenTasks.length?'Không còn việc nào đang hiện. Xem lại ở mục "Đã ẩn".':canEdit?'Chưa có việc nào. Bấm "+ Thêm việc" để bắt đầu.':'Chưa có việc nào.';
+  const empty=rng?'Không có việc nào trong kỳ này.':hiddenTasks.length?'Không còn việc nào đang hiện. Xem lại ở mục "Đã ẩn".':canEdit?'Chưa có việc nào. Bấm "+ Thêm việc" để bắt đầu.':'Chưa có việc nào.';
   if(view==='hidden'){
     v.className='list';
     if(hiddenTasks.length)v.append(el('div','meta','Việc đã ẩn không tính vào số liệu và tóm tắt. Dữ liệu vẫn được giữ lại.'));
@@ -135,21 +182,21 @@ function render(){
     if(!hiddenTasks.length)v.append(el('div','card','Chưa có việc nào bị ẩn.'));
   }else if(view==='list'){
     v.className='list';
-    const shown=tasks.filter(t=>filter<0||st(t)===filter);
+    const shown=T.filter(t=>filter<0||st(t)===filter);
     shown.forEach(t=>v.append(card(t)));
-    if(!shown.length)v.append(el('div','card',tasks.length?'Không có việc nào ở trạng thái này.':empty));
+    if(!shown.length)v.append(el('div','card',T.length?'Không có việc nào ở trạng thái này.':empty));
   }else if(view==='board'){
     v.className='board';
-    S.forEach((s,i)=>{const c=el('div','col');c.append(el('b',null,s));tasks.filter(t=>st(t)===i).forEach(t=>c.append(card(t)));v.append(c)});
-  }else if(!tasks.length){
+    S.forEach((s,i)=>{const c=el('div','col');c.append(el('b',null,s));T.filter(t=>st(t)===i).forEach(t=>c.append(card(t)));v.append(c)});
+  }else if(!T.length){
     v.className='list';v.append(el('div','card',empty));
   }else{
     // Mỗi nhân sự một cột
     v.className='board';
-    const groups=people();
-    if(tasks.some(t=>!key(t.who)))groups.push(['','Chưa phân công']);
+    const groups=people(T);
+    if(T.some(t=>!key(t.who)))groups.push(['','Chưa phân công']);
     groups.forEach(([k,name])=>{
-      const mine=tasks.filter(t=>key(t.who)===k);
+      const mine=T.filter(t=>key(t.who)===k);
       const todo=mine.filter(t=>st(t)!==3).length,over=mine.filter(late).length;
       const c=el('div','col');
       c.append(el('b',null,name),el('div','meta','Còn '+todo+' việc'+(over?' · '+over+' quá hạn':'')));
@@ -177,11 +224,17 @@ $('vList').onclick=()=>{view='list';render()};
 $('vBoard').onclick=()=>{view='board';render()};
 $('vWho').onclick=()=>{view='who';render()};
 $('vHidden').onclick=()=>{view='hidden';render()};
+const setMode=m=>{pmode=m;pref=new Date();render()};
+$('pAll').onclick=()=>setMode('all');$('pWeek').onclick=()=>setMode('week');$('pMonth').onclick=()=>setMode('month');
+$('pPrev').onclick=()=>shift(-1);$('pNext').onclick=()=>shift(1);$('pNow').onclick=()=>{pref=new Date();render()};
+$('pHid').onchange=()=>{inclHidden=$('pHid').checked;render()};
 $('form').onsubmit=async e=>{
   e.preventDefault();
   const d={status:Number($('status').value),updated:today()};
   for(const k of ['name','note','boss','due','assigned'])d[k]=$(k).value.trim();
   d.who=clean($('who').value);
+  const ed=editing?all.find(x=>x.id===editing):null;
+  d.doneAt=d.status===3?((ed&&st(ed)===3&&ed.doneAt)||today()):'';
   if(!d.name)return;
   $('save').disabled=true;
   try{
