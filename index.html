@@ -23,8 +23,32 @@ textarea{min-height:64px;resize:vertical}
 .stat.on{background:inherit;color:#14213d;border-color:#14213d}
 .s0{background:#e2e8f0}.s1{background:#dbeafe}.s2{background:#fef3c7}.s3{background:#dcfce7}
 .stat.s0.on{background:#e2e8f0}.stat.s1.on{background:#dbeafe}.stat.s2.on{background:#fef3c7}.stat.s3.on{background:#dcfce7}
-.summary{background:#14213d;color:#fff;border-radius:12px;padding:16px 20px}
-.summary div{overflow-wrap:anywhere}
+.summary{background:#fff;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;overflow-wrap:anywhere}
+.sh{background:#14213d;color:#fff;padding:14px 20px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.sh b{font-size:18px}
+.sh .meta{color:#cbd5e1}
+.sh button{min-height:36px;background:transparent;color:#fff;border-color:#fff}
+.sb{padding:16px 20px;display:flex;flex-direction:column;gap:14px}
+.head{font-size:16px;font-weight:700}
+.prog{height:10px;border-radius:5px;background:#e2e8f0;overflow:hidden}
+.prog i{display:block;height:100%;background:#16a34a}
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{padding:3px 12px;border-radius:999px;background:#eef2f7;font-size:13px}
+.chip.bad{background:#fee2e2;color:#991b1b;font-weight:700}
+.sec{border-left:6px solid #94a3b8;background:#f8fafc;border-radius:8px;padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.sec.kr{border-color:#dc2626;background:#fef2f2}.sec.ko{border-color:#ea580c;background:#fff7ed}
+.sec.k0{border-color:#94a3b8}.sec.k1{border-color:#2563eb;background:#eff6ff}.sec.k2{border-color:#d97706;background:#fffbeb}.sec.k3{border-color:#16a34a;background:#f0fdf4}
+.sec-h{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}
+.cnt{min-width:26px;height:26px;padding:0 8px;border-radius:13px;background:#14213d;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:13px}
+.it{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;display:flex;flex-direction:column;gap:3px}
+.it-top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.it-meta{display:flex;flex-wrap:wrap;gap:2px 14px;color:#475569;font-size:13px}
+.badge{padding:1px 10px;border-radius:999px;font-size:12px;font-weight:500}
+.warn{color:#c2410c;font-weight:700}
+.note{font-size:13px}
+.note.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.more{min-height:36px;align-self:flex-start}
+.none{color:#475569;font-size:13px}
 .card{background:#fff;border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}
 .list{display:flex;flex-direction:column;gap:10px}
 .board{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;align-items:start}
@@ -144,6 +168,111 @@ function card(t,hideWho){
   if(canEdit)c.append(bar);return c;
 }
 
+// ===== Tóm tắt cho sếp =====
+const LIMIT=3;                      // mỗi nhóm hiện sẵn tối đa 3 việc, còn lại bấm "Xem tất cả"
+let sumAll=false;const sumOpen=new Set();
+const gap=(a,b)=>Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/864e5);
+const soon=t=>!!t.due&&st(t)!==3&&t.due>=today()&&gap(today(),t.due)<=3;
+const byDue=(a,b)=>(a.due||'9999')<(b.due||'9999')?-1:(a.due||'9999')>(b.due||'9999')?1:(a.created||0)-(b.created||0);
+const byDone=(a,b)=>(b.doneAt||b.updated||'')<(a.doneAt||a.updated||'')?-1:1;
+function dueInfo(t){
+  if(!t.due)return null;
+  if(st(t)===3)return ['Hạn '+vn(t.due),''];
+  const g=gap(today(),t.due);
+  if(g<0)return ['Hạn '+vn(t.due)+' · quá '+(-g)+' ngày','late'];
+  if(g===0)return ['Hạn hôm nay','warn'];
+  if(g<=3)return ['Hạn '+vn(t.due)+' · còn '+g+' ngày','warn'];
+  return ['Hạn '+vn(t.due),''];
+}
+function sumItem(t,full){
+  const it=el('div','it'),top=el('div','it-top'),meta=el('div','it-meta');
+  top.append(el('b',null,t.name),el('span','badge s'+st(t),S[st(t)]));
+  meta.append(el('span','who','Phụ trách: '+(clean(t.who)||'Chưa phân công')));
+  if(t.assigned)meta.append(el('span',null,'Giao '+vn(t.assigned)));
+  const d=dueInfo(t);if(d)meta.append(el('span',d[1],d[0]));
+  if(st(t)===3&&t.doneAt)meta.append(el('span',null,'Xong '+vn(t.doneAt)));
+  if(t.updated)meta.append(el('span',null,'Cập nhật '+vn(t.updated)));
+  it.append(top,meta);
+  const note=(lbl,txt,cls)=>{const n=el('div',cls);n.append(el('b',null,lbl),document.createTextNode(txt));it.append(n)};
+  if(t.note)note('Cập nhật: ',t.note,'note'+(full?'':' clamp'));
+  if(t.boss&&full)note('Sếp ghi chú: ',t.boss,'note');
+  return it;
+}
+function sumSection(id,title,cls,list,again){
+  const open=sumAll||sumOpen.has(id),full=open||list.length<=LIMIT;
+  const s=el('div','sec '+cls),h=el('div','sec-h');
+  h.append(el('span',null,title),el('span','cnt',list.length));
+  s.append(h);
+  if(!list.length)s.append(el('div','none','Không có'));
+  (full?list:list.slice(0,LIMIT)).forEach(t=>s.append(sumItem(t,full)));
+  if(list.length>LIMIT){
+    const b=el('button','more',open?'Thu gọn':'Xem tất cả '+list.length+' việc');
+    b.setAttribute('aria-expanded',open);
+    b.onclick=()=>{if(sumAll){sumAll=false;sumOpen.clear()}else if(open)sumOpen.delete(id);else sumOpen.add(id);again()};
+    s.append(b);
+  }
+  return s;
+}
+function renderSummary(T,rng){
+  const again=()=>renderSummary(T,rng);
+  const sum=$('summary');
+  const done=T.filter(t=>st(t)===3).length,total=T.length,pct=total?Math.round(done/total*100):0;
+  const late_=T.filter(late).sort(byDue);
+  let title,headline,secs,chips;
+  if(rng){
+    const inP=d=>d>=rng[0]&&d<=rng[1];
+    const given=T.filter(t=>inP(startOf(t))),fin=T.filter(t=>st(t)===3&&inP(endOf(t))),open_=T.filter(t=>st(t)!==3);
+    title='Tổng quan: '+periodLabel(rng);
+    headline=given.length+' việc giao trong kỳ, '+fin.length+' hoàn thành, '+open_.length+' chưa xong'+(late_.length?', '+late_.length+' quá hạn.':', không có việc quá hạn.');
+    secs=[['giao','Giao trong kỳ','k1',given.sort(byDue)],['xong','Hoàn thành trong kỳ','k3',fin.sort(byDone)],['chua','Chưa xong','k2',open_.sort(byDue)],['qh','Quá hạn','kr',late_]];
+    chips=p=>{const m=T.filter(t=>p(t));const g=m.filter(t=>inP(startOf(t))).length,f=m.filter(t=>st(t)===3&&inP(endOf(t))).length,o=m.filter(t=>st(t)!==3).length,l=m.filter(late).length;
+      return [' · giao '+g+' · xong '+f+' · còn '+o+(l?' · '+l+' quá hạn':''),l>0]};
+  }else{
+    const soon_=T.filter(soon).sort(byDue);
+    title='Tóm tắt cho sếp';
+    const parts=[];
+    if(late_.length)parts.push(late_.length+' việc quá hạn');
+    if(soon_.length)parts.push(soon_.length+' việc sắp đến hạn (trong 3 ngày)');
+    const wait=T.filter(t=>st(t)===2).length;
+    if(wait)parts.push(wait+' việc đang chờ phản hồi');
+    headline=!total?'Chưa có việc nào.':parts.length?'Cần chú ý: '+parts.join(', ')+'.':'Mọi việc đang đúng tiến độ, không có việc quá hạn.';
+    secs=[['qh','Quá hạn','kr',late_],['sap','Sắp đến hạn (3 ngày tới)','ko',soon_],
+      ['cho','Đang chờ phản hồi','k2',T.filter(t=>st(t)===2).sort(byDue)],
+      ['lam','Đang làm','k1',T.filter(t=>st(t)===1).sort(byDue)],
+      ['chua','Chưa làm','k0',T.filter(t=>st(t)===0).sort(byDue)],
+      ['xong','Hoàn thành hôm nay','k3',T.filter(t=>st(t)===3&&(t.doneAt||t.updated)===today()).sort(byDone)]];
+    chips=p=>{const m=T.filter(t=>p(t));const o=m.filter(t=>st(t)!==3).length,l=m.filter(late).length;
+      return [o?' · còn '+o+' việc'+(l?' · '+l+' quá hạn':''):' · đã xong hết',l>0]};
+  }
+  const head=el('div','sh'),hl=el('div');
+  hl.append(el('b',null,title),el('div','meta','Hôm nay '+vn(today())));
+  head.append(hl);
+  const canMore=secs.some(s=>s[3].length>LIMIT);
+  if(canMore){
+    const g=el('button',null,sumAll?'Thu gọn tất cả':'Xem tất cả chi tiết');
+    g.setAttribute('aria-expanded',sumAll);
+    g.onclick=()=>{sumAll=!sumAll;if(!sumAll)sumOpen.clear();again()};
+    head.append(g);
+  }
+  const body=el('div','sb');
+  body.append(el('div','head',headline));
+  if(total){
+    const pr=el('div','prog');pr.setAttribute('role','progressbar');pr.setAttribute('aria-valuenow',pct);pr.setAttribute('aria-valuemin',0);pr.setAttribute('aria-valuemax',100);
+    const bar=el('i');bar.style.width=pct+'%';pr.append(bar);
+    body.append(pr,el('div','meta','Tiến độ: '+done+'/'+total+' việc đã hoàn thành ('+pct+'%)'));
+    const ppl=people(T),hasNone=T.some(t=>!key(t.who));
+    const groups=ppl.map(([k,n])=>[n,t=>key(t.who)===k]);
+    if(hasNone)groups.push(['Chưa phân công',t=>!key(t.who)]);
+    if(groups.length){
+      const c=el('div','chips');c.append(el('b','meta','Theo nhân sự:'));
+      groups.forEach(([n,p])=>{const r=chips(p);c.append(el('span','chip'+(r[1]?' bad':''),n+r[0]))});
+      body.append(c);
+    }
+  }
+  secs.forEach(s=>body.append(sumSection(s[0],s[1],s[2],s[3],again)));
+  sum.replaceChildren(head,body);
+}
+
 function render(){
   const hiddenTasks=all.filter(isHid);
   const rng=range();
@@ -155,23 +284,7 @@ function render(){
   if(rng)$('pLabel').textContent=periodLabel(rng);
   const stats=$('stats');stats.replaceChildren();
   S.forEach((s,i)=>{const b=el('button','stat s'+i+(filter===i?' on':''));b.append(el('b',null,T.filter(t=>st(t)===i).length),el('span',null,s));b.onclick=()=>{filter=filter===i?-1:i;render()};stats.append(b)});
-  const who=t=>clean(t.who)?' ('+clean(t.who)+')':'';
-  const names=f=>T.filter(f).map(t=>t.name+who(t)).join('; ')||'Không có';
-  const count=f=>{const a=T.filter(f);return a.length?'('+a.length+') '+a.map(t=>t.name+who(t)).join('; '):'Không có'};
-  const sum=$('summary');
-  if(rng){
-    const inP=d=>d>=rng[0]&&d<=rng[1];
-    sum.replaceChildren(el('b',null,'Tổng quan: '+periodLabel(rng)),
-      el('div',null,'Giao trong kỳ: '+count(t=>inP(startOf(t)))),
-      el('div',null,'Hoàn thành trong kỳ: '+count(t=>st(t)===3&&inP(endOf(t)))),
-      el('div',null,'Chưa xong: '+count(t=>st(t)!==3)),
-      el('div',null,'Quá hạn: '+count(late)));
-  }else{
-    sum.replaceChildren(el('b',null,'Tóm tắt cho sếp'),
-      el('div',null,'Hoàn thành, cập nhật hôm nay: '+names(t=>st(t)===3&&t.updated===today())),
-      el('div',null,'Đang chờ phản hồi: '+names(t=>st(t)===2)),
-      el('div',null,'Quá hạn: '+names(late)));
-  }
+  renderSummary(T,rng);
   $('people').replaceChildren(...people(all).map(([,n])=>new Option(n)));
   const v=$('view');v.replaceChildren();
   const empty=rng?'Không có việc nào trong kỳ này.':hiddenTasks.length?'Không còn việc nào đang hiện. Xem lại ở mục "Đã ẩn".':canEdit?'Chưa có việc nào. Bấm "+ Thêm việc" để bắt đầu.':'Chưa có việc nào.';
