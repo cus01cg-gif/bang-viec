@@ -66,20 +66,34 @@ form{background:#fff;border-radius:12px;padding:16px;display:grid;grid-template-
 form .wide{grid-column:1/-1}
 label{display:flex;flex-direction:column;gap:4px;font-weight:500}
 [hidden]{display:none!important}
-#msg{color:#b91c1c;font-weight:500}
+#msg,#cMsg{color:#b91c1c;font-weight:500}
+.tabs{display:flex;gap:6px;border-bottom:2px solid #cbd5e1}
+.tabs button{border:0;border-bottom:4px solid transparent;border-radius:8px 8px 0 0;background:transparent;font-size:16px;font-weight:700;color:#475569;min-height:46px;padding:0 20px;margin-bottom:-2px}
+.tabs button.on{background:#fff;color:#14213d;border-bottom-color:#14213d}
+.panel{display:flex;flex-direction:column;gap:16px}
+.col.nobody{background:#fee2e2}
+.cnote{white-space:pre-wrap}
+.clamp3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.link{border:0;background:none;min-height:32px;padding:0;text-decoration:underline;color:#1d4ed8;align-self:flex-start;font-weight:500}
+#cSearch{flex:1 1 220px;max-width:360px}
+#cNote{min-height:120px}
+.hint{font-size:13px;color:#475569}
 </style>
 </head>
 <body>
 <main>
 <div class="row">
   <div><h1>Bảng việc hàng ngày</h1><div class="meta" id="state">Đang tải…</div></div>
-  <div class="row"><button id="vList" class="on">Danh sách</button><button id="vBoard">Theo trạng thái</button><button id="vWho">Theo nhân sự</button><button id="vHidden">Đã ẩn</button><button id="unlock" hidden>Mở khoá sửa</button><button id="add" class="main" hidden>+ Thêm việc</button></div>
+  <button id="unlock" hidden>Mở khoá sửa</button>
 </div>
 <div id="msg" role="alert"></div>
 <form id="gate" hidden>
   <label class="wide">Mật khẩu sửa<input type="password" id="pass" required autocomplete="current-password"></label>
   <div class="wide row"><button type="button" id="gateCancel">Huỷ</button><button class="main" id="gateOk">Mở khoá</button></div>
 </form>
+<nav class="tabs" aria-label="Chọn bảng"><button id="tTasks" class="on" aria-current="page">Việc hàng ngày</button><button id="tCust">Khách hàng</button></nav>
+<section class="panel" id="pTasks">
+<div class="row"><div class="row"><button id="vList" class="on">Danh sách</button><button id="vBoard">Theo trạng thái</button><button id="vWho">Theo nhân sự</button><button id="vHidden">Đã ẩn</button></div><button id="add" class="main" hidden>+ Thêm việc</button></div>
 <form id="form" hidden>
   <label class="wide">Công việc<input id="name" required maxlength="300"></label>
   <label>Người phụ trách<input id="who" list="people" maxlength="40" placeholder="Tên nhân sự" autocomplete="off"><datalist id="people"></datalist></label>
@@ -99,6 +113,24 @@ label{display:flex;flex-direction:column;gap:4px;font-weight:500}
 <div class="stats" id="stats"></div>
 <div class="summary" id="summary"></div>
 <div id="view"></div>
+</section>
+<section class="panel" id="pCust" hidden>
+  <div class="row">
+    <div class="row"><button id="cBoard" class="on">Theo nhân viên</button><button id="cList">Danh sách</button></div>
+    <input type="search" id="cSearch" placeholder="Tìm khách, người phụ trách…" aria-label="Tìm khách hàng" autocomplete="off">
+    <button id="cAdd" class="main" hidden>+ Thêm khách</button>
+  </div>
+  <div id="cMsg" role="alert"></div>
+  <form id="cForm" hidden>
+    <label class="wide">Tên khách hàng<input id="cName" required maxlength="120"></label>
+    <label class="wide">Người phụ trách<input id="cWho" list="people" maxlength="40" placeholder="Tên nhân sự đang care khách này" autocomplete="off"></label>
+    <label class="wide">Thông tin / chú thích về khách<textarea id="cNote" maxlength="3000"></textarea></label>
+    <div class="wide hint">Trang này ai có link cũng xem được. Đừng ghi giá, số điện thoại hay email của khách.</div>
+    <div class="wide row"><button type="button" id="cDel">Xoá khách này</button><div class="row"><button type="button" id="cCancel">Huỷ</button><button class="main" id="cSave">Lưu</button></div></div>
+  </form>
+  <div class="chips" id="cSum"></div>
+  <div id="cView"></div>
+</section>
 </main>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -285,7 +317,7 @@ function render(){
   const stats=$('stats');stats.replaceChildren();
   S.forEach((s,i)=>{const b=el('button','stat s'+i+(filter===i?' on':''));b.append(el('b',null,T.filter(t=>st(t)===i).length),el('span',null,s));b.onclick=()=>{filter=filter===i?-1:i;render()};stats.append(b)});
   renderSummary(T,rng);
-  $('people').replaceChildren(...people(all).map(([,n])=>new Option(n)));
+  refreshPeople();
   const v=$('view');v.replaceChildren();
   const empty=rng?'Không có việc nào trong kỳ này.':hiddenTasks.length?'Không còn việc nào đang hiện. Xem lại ở mục "Đã ẩn".':canEdit?'Chưa có việc nào. Bấm "+ Thêm việc" để bắt đầu.':'Chưa có việc nào.';
   if(view==='hidden'){
@@ -362,7 +394,98 @@ $('del').onclick=async()=>{
   try{await col.doc(editing).delete();close()}catch(e){fail(e)}
 };
 
+// ===== Tab Khách hàng: ai đang care khách nào + thông tin khách =====
+let tab='tasks',ccol=null,custs=[],custsReady=false,custsErr='',cview='board',cedit=null,csure=false,cq='';
+const cOpen=new Set();
+const fold=s=>key(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');   // tìm không cần gõ dấu
+const byName=(a,b)=>clean(a.name).localeCompare(clean(b.name),'vi');
+function refreshPeople(){$('people').replaceChildren(...people([...all,...custs]).map(([,n])=>new Option(n)))}
+const cFail=e=>{$('cMsg').textContent='Không lưu được. Có thể bạn chỉ có quyền xem, hoặc mạng bị gián đoạn. Hãy thử lại.';console.error(e)};
+function cCard(c,hideWho){
+  const d=el('div','card'),open=cOpen.has(c.id);
+  d.append(el('b',null,c.name));
+  if(!hideWho)d.append(el('div','who','Phụ trách: '+(clean(c.who)||'Chưa phân công')));
+  if(c.note){
+    d.append(el('div','cnote'+(open?'':' clamp3'),c.note));
+    if(c.note.length>140||c.note.split('\n').length>3){
+      const b=el('button','link',open?'Thu gọn':'Xem thêm');b.setAttribute('aria-expanded',open);
+      b.onclick=()=>{open?cOpen.delete(c.id):cOpen.add(c.id);renderCust()};d.append(b);
+    }
+  }else d.append(el('div','meta','Chưa có thông tin'));
+  if(c.updated)d.append(el('div','meta','Cập nhật '+vn(c.updated)));
+  if(canEdit){const b=el('button','more','Sửa');b.onclick=()=>cOpenForm(c);d.append(b)}
+  return d;
+}
+function renderCust(){
+  $('tCust').textContent='Khách hàng'+(custsReady&&!custsErr?' ('+custs.length+')':'');
+  refreshPeople();
+  if(tab!=='cust')return;
+  $('cAdd').hidden=!canEdit;
+  $('cBoard').className=cview==='board'?'on':'';$('cList').className=cview==='list'?'on':'';
+  const v=$('cView'),sum=$('cSum');v.replaceChildren();sum.replaceChildren();
+  if(custsErr){v.className='list';v.append(el('div','card','Chưa đọc được dữ liệu khách hàng. Chủ trang cần mở quyền xem cho bảng "customers" trong Firebase. Mã lỗi: '+custsErr));return}
+  if(!custsReady){v.className='list';v.append(el('div','card','Đang tải…'));return}
+  if(!custs.length){v.className='list';v.append(el('div','card',canEdit?'Chưa có khách nào. Bấm "+ Thêm khách" để bắt đầu.':'Chưa có khách nào.'));return}
+  // Tổng quan: mỗi người đang care bao nhiêu khách
+  sum.append(el('b','meta','Tổng '+custs.length+' khách:'));
+  people(custs).forEach(([k,n])=>sum.append(el('span','chip',n+' · '+custs.filter(c=>key(c.who)===k).length)));
+  const nobody=custs.filter(c=>!key(c.who)).length;
+  if(nobody)sum.append(el('span','chip bad','Chưa phân công · '+nobody));
+  const F=custs.filter(c=>!cq||[c.name,c.who,c.note].some(x=>fold(x).includes(cq))).sort(byName);
+  if(!F.length){v.className='list';v.append(el('div','card','Không tìm thấy khách phù hợp.'));return}
+  if(cview==='list'){v.className='list';F.forEach(c=>v.append(cCard(c)));return}
+  v.className='board';
+  const groups=people(custs).filter(([k])=>F.some(c=>key(c.who)===k));   // tên cột lấy theo thứ tự tạo, không đổi khi tìm kiếm
+  if(F.some(c=>!key(c.who)))groups.unshift(['','Chưa phân công']);
+  groups.forEach(([k,name])=>{
+    const mine=F.filter(c=>key(c.who)===k);
+    const col=el('div','col'+(k?'':' nobody'));
+    col.append(el('b',null,name),el('div','meta',mine.length+' khách'));
+    mine.forEach(c=>col.append(cCard(c,true)));
+    v.append(col);
+  });
+}
+function cOpenForm(c){
+  cedit=c?c.id:null;csure=false;$('cForm').hidden=false;$('cMsg').textContent='';
+  $('cName').value=c?c.name||'':'';$('cWho').value=c?c.who||'':'';$('cNote').value=c?c.note||'':'';
+  $('cDel').hidden=!c;$('cDel').textContent='Xoá khách này';
+  $('cForm').scrollIntoView({block:'start'});$('cName').focus();
+}
+const cClose=()=>{$('cForm').hidden=true;cedit=null};
+function setTab(t){
+  tab=t;
+  $('pTasks').hidden=t!=='tasks';$('pCust').hidden=t!=='cust';
+  [['tTasks','tasks'],['tCust','cust']].forEach(([id,n])=>{$(id).className=t===n?'on':'';t===n?$(id).setAttribute('aria-current','page'):$(id).removeAttribute('aria-current')});
+  try{history.replaceState(null,'',t==='cust'?'#khach':location.pathname+location.search)}catch(e){}
+  renderCust();
+}
+$('tTasks').onclick=()=>setTab('tasks');$('tCust').onclick=()=>setTab('cust');
+$('cBoard').onclick=()=>{cview='board';renderCust()};$('cList').onclick=()=>{cview='list';renderCust()};
+$('cSearch').oninput=e=>{cq=fold(e.target.value);renderCust()};
+$('cAdd').onclick=()=>cOpenForm(null);$('cCancel').onclick=cClose;
+$('cForm').onsubmit=async e=>{
+  e.preventDefault();$('cMsg').textContent='';
+  const d={name:clean($('cName').value),who:clean($('cWho').value),note:$('cNote').value.trim(),updated:today()};
+  if(!d.name)return;
+  const dup=custs.find(c=>c.id!==cedit&&key(c.name)===key(d.name));
+  if(dup){$('cMsg').textContent='Khách "'+clean(dup.name)+'" đã có trong danh sách'+(clean(dup.who)?' (do '+clean(dup.who)+' phụ trách)':'')+'. Hãy bấm Sửa ở khách đó.';return}
+  $('cSave').disabled=true;
+  try{
+    if(cedit)await ccol.doc(cedit).update(d);
+    else{d.created=Date.now();await ccol.doc('c'+d.created+Math.random().toString(36).slice(2,6)).set(d)}
+    cClose();
+  }catch(err){cFail(err)}
+  $('cSave').disabled=false;
+};
+$('cDel').onclick=async()=>{
+  if(!csure){csure=true;$('cDel').textContent='Bấm lần nữa để xoá hẳn';return}
+  try{await ccol.doc(cedit).delete();cClose()}catch(e){cFail(e)}
+};
+if(location.hash==='#khach')tab='cust';
+addEventListener('hashchange',()=>{const t=location.hash==='#khach'?'cust':'tasks';if(t!==tab)setTab(t)});
+
 render();
+setTab(tab);
 // DÁN CẤU HÌNH FIREBASE CỦA BẠN VÀO ĐÂY (Project settings > Your apps > Web)
 const firebaseConfig={
   apiKey:"AIzaSyA1PDuR2hG3R3YEp5_2Osrw77nuyal2w1M",
@@ -395,13 +518,19 @@ function start(){
     render();
   },e=>{$('state').textContent='Chưa đọc được dữ liệu. Chủ trang cần mở quyền xem trong Firebase. Mã lỗi: '+(e&&e.code||'không rõ');console.error(e)});
 
+  // Khách hàng: bảng riêng, cũng xem công khai
+  ccol=db.collection('customers');
+  ccol.onSnapshot(q=>{
+    custs=q.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.created||0)-(b.created||0));custsErr='';custsReady=true;renderCust();
+  },e=>{custsErr=(e&&e.code)||'không rõ';custsReady=true;renderCust();console.error(e)});
+
   // Sửa: cần mật khẩu
   auth.onAuthStateChanged(user=>{
     canEdit=!!user&&user.email===EDIT_EMAIL;
     $('unlock').hidden=false;$('unlock').textContent=canEdit?'Khoá lại':'Mở khoá sửa';
-    $('add').hidden=!canEdit;
-    if(!canEdit)close();
-    $('msg').textContent='';render();
+    $('add').hidden=!canEdit;$('cAdd').hidden=!canEdit;
+    if(!canEdit){close();cClose()}
+    $('msg').textContent='';$('cMsg').textContent='';render();renderCust();
   });
   $('unlock').onclick=()=>{
     if(canEdit){auth.signOut();return}
