@@ -423,7 +423,7 @@ function renderCust(){
   $('cAdd').hidden=!canEdit;
   $('cBoard').className=cview==='board'?'on':'';$('cList').className=cview==='list'?'on':'';
   const v=$('cView'),sum=$('cSum');v.replaceChildren();sum.replaceChildren();
-  if(custsErr){v.className='list';v.append(el('div','card','Chưa đọc được dữ liệu khách hàng. Chủ trang cần mở quyền xem cho bảng "customers" trong Firebase. Mã lỗi: '+custsErr));return}
+  if(custsErr){v.className='list';v.append(el('div','card','Chưa đọc được dữ liệu khách hàng. Chủ trang cần kiểm tra quyền xem trong Firebase. Mã lỗi: '+custsErr));return}
   if(!custsReady){v.className='list';v.append(el('div','card','Đang tải…'));return}
   if(!custs.length){v.className='list';v.append(el('div','card',canEdit?'Chưa có khách nào. Bấm "+ Thêm khách" để bắt đầu.':'Chưa có khách nào.'));return}
   // Tổng quan: mỗi người đang care bao nhiêu khách
@@ -465,7 +465,7 @@ $('cSearch').oninput=e=>{cq=fold(e.target.value);renderCust()};
 $('cAdd').onclick=()=>cOpenForm(null);$('cCancel').onclick=cClose;
 $('cForm').onsubmit=async e=>{
   e.preventDefault();$('cMsg').textContent='';
-  const d={name:clean($('cName').value),who:clean($('cWho').value),note:$('cNote').value.trim(),updated:today()};
+  const d={kind:'customer',name:clean($('cName').value),who:clean($('cWho').value),note:$('cNote').value.trim(),updated:today()};
   if(!d.name)return;
   const dup=custs.find(c=>c.id!==cedit&&key(c.name)===key(d.name));
   if(dup){$('cMsg').textContent='Khách "'+clean(dup.name)+'" đã có trong danh sách'+(clean(dup.who)?' (do '+clean(dup.who)+' phụ trách)':'')+'. Hãy bấm Sửa ở khách đó.';return}
@@ -510,19 +510,19 @@ function start(){
   const closeGate=()=>{$('gate').hidden=true;$('pass').value=''};
 
   // Xem: không cần đăng nhập
-  col=db.collection('tasks');
+  // Khách hàng lưu chung bảng 'tasks' với việc (đánh dấu kind:'customer') để dùng luôn quyền sẵn có
+  col=db.collection('tasks');ccol=col;
   col.onSnapshot(q=>{
-    all=q.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.created||0)-(b.created||0));
+    const rows=q.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.created||0)-(b.created||0));
+    all=rows.filter(r=>r.kind!=='customer');
+    custs=rows.filter(r=>r.kind==='customer');custsErr='';custsReady=true;
     tasks=all.filter(t=>!isHid(t));
     $('state').textContent='Tự cập nhật khi có thay đổi';
-    render();
-  },e=>{$('state').textContent='Chưa đọc được dữ liệu. Chủ trang cần mở quyền xem trong Firebase. Mã lỗi: '+(e&&e.code||'không rõ');console.error(e)});
-
-  // Khách hàng: bảng riêng, cũng xem công khai
-  ccol=db.collection('customers');
-  ccol.onSnapshot(q=>{
-    custs=q.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.created||0)-(b.created||0));custsErr='';custsReady=true;renderCust();
-  },e=>{custsErr=(e&&e.code)||'không rõ';custsReady=true;renderCust();console.error(e)});
+    render();renderCust();
+  },e=>{
+    $('state').textContent='Chưa đọc được dữ liệu. Chủ trang cần mở quyền xem trong Firebase. Mã lỗi: '+(e&&e.code||'không rõ');
+    custsErr=(e&&e.code)||'không rõ';custsReady=true;renderCust();console.error(e);
+  });
 
   // Sửa: cần mật khẩu
   auth.onAuthStateChanged(user=>{
