@@ -78,6 +78,16 @@ label{display:flex;flex-direction:column;gap:4px;font-weight:500}
 #cSearch{flex:1 1 220px;max-width:360px}
 #cNote{min-height:120px}
 .hint{font-size:13px;color:#475569}
+button.chip{min-height:36px;border:1px solid #cbd5e1;background:#eef2f7;color:#14213d;font-size:14px;font-weight:500;padding:3px 14px;border-radius:999px}
+button.chip.bad{background:#fee2e2;color:#991b1b;border-color:#fecaca;font-weight:700}
+button.chip.on{background:#14213d;color:#fff;border-color:#14213d}
+button.chip.bad.on{background:#991b1b;border-color:#991b1b;color:#fff}
+.colname{border:0;background:none;min-height:32px;padding:0;font-size:inherit;font-weight:700;color:#14213d;text-decoration:underline dotted;text-underline-offset:4px;text-align:left}
+.colname::after{content:' ›'}
+.cperson{display:flex;flex-direction:column;gap:12px}
+.phead{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.ptitle{font-size:20px}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;align-items:start}
 </style>
 </head>
 <body>
@@ -91,7 +101,7 @@ label{display:flex;flex-direction:column;gap:4px;font-weight:500}
   <label class="wide">Mật khẩu sửa<input type="password" id="pass" required autocomplete="current-password"></label>
   <div class="wide row"><button type="button" id="gateCancel">Huỷ</button><button class="main" id="gateOk">Mở khoá</button></div>
 </form>
-<nav class="tabs" aria-label="Chọn bảng"><button id="tTasks" class="on" aria-current="page">Việc hàng ngày</button><button id="tCust">Khách hàng</button></nav>
+<nav class="tabs" aria-label="Chọn bảng"><button id="tTasks" class="on" aria-current="page">Việc hàng ngày</button><button id="tCust">Customer</button></nav>
 <section class="panel" id="pTasks">
 <div class="row"><div class="row"><button id="vList" class="on">Danh sách</button><button id="vBoard">Theo trạng thái</button><button id="vWho">Theo nhân sự</button><button id="vHidden">Đã ẩn</button></div><button id="add" class="main" hidden>+ Thêm việc</button></div>
 <form id="form" hidden>
@@ -117,16 +127,16 @@ label{display:flex;flex-direction:column;gap:4px;font-weight:500}
 <section class="panel" id="pCust" hidden>
   <div class="row">
     <div class="row"><button id="cBoard" class="on">Theo nhân viên</button><button id="cList">Danh sách</button></div>
-    <input type="search" id="cSearch" placeholder="Tìm khách, người phụ trách…" aria-label="Tìm khách hàng" autocomplete="off">
-    <button id="cAdd" class="main" hidden>+ Thêm khách</button>
+    <input type="search" id="cSearch" placeholder="Tìm customer, người phụ trách…" aria-label="Tìm customer" autocomplete="off">
+    <button id="cAdd" class="main" hidden>+ Thêm customer</button>
   </div>
   <div id="cMsg" role="alert"></div>
   <form id="cForm" hidden>
-    <label class="wide">Tên khách hàng<input id="cName" required maxlength="120"></label>
-    <label class="wide">Người phụ trách<input id="cWho" list="people" maxlength="40" placeholder="Tên nhân sự đang care khách này" autocomplete="off"></label>
-    <label class="wide">Thông tin / chú thích về khách<textarea id="cNote" maxlength="3000"></textarea></label>
-    <div class="wide hint">Trang này ai có link cũng xem được. Đừng ghi giá, số điện thoại hay email của khách.</div>
-    <div class="wide row"><button type="button" id="cDel">Xoá khách này</button><div class="row"><button type="button" id="cCancel">Huỷ</button><button class="main" id="cSave">Lưu</button></div></div>
+    <label class="wide">Tên customer<input id="cName" required maxlength="120"></label>
+    <label class="wide">Người phụ trách<input id="cWho" list="people" maxlength="40" placeholder="Tên nhân sự đang care customer này" autocomplete="off"></label>
+    <label class="wide">Thông tin / chú thích về customer<textarea id="cNote" maxlength="3000"></textarea></label>
+    <div class="wide hint">Trang này ai có link cũng xem được. Đừng ghi giá, số điện thoại hay email của customer.</div>
+    <div class="wide row"><button type="button" id="cDel">Xoá customer này</button><div class="row"><button type="button" id="cCancel">Huỷ</button><button class="main" id="cSave">Lưu</button></div></div>
   </form>
   <div class="chips" id="cSum"></div>
   <div id="cView"></div>
@@ -394,8 +404,8 @@ $('del').onclick=async()=>{
   try{await col.doc(editing).delete();close()}catch(e){fail(e)}
 };
 
-// ===== Tab Khách hàng: ai đang care khách nào + thông tin khách =====
-let tab='tasks',ccol=null,custs=[],custsReady=false,custsErr='',cview='board',cedit=null,csure=false,cq='';
+// ===== Tab Customer: ai đang care customer nào + thông tin customer =====
+let tab='tasks',ccol=null,custs=[],custsReady=false,custsErr='',cview='board',cedit=null,csure=false,cq='',cwho=null,cwhoName='';   // cwho: null = tất cả, '' = chưa phân công, còn lại = tên người (đã chuẩn hoá)
 const cOpen=new Set();
 const fold=s=>key(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');   // tìm không cần gõ dấu
 const byName=(a,b)=>clean(a.name).localeCompare(clean(b.name),'vi');
@@ -416,23 +426,45 @@ function cCard(c,hideWho){
   if(canEdit){const b=el('button','more','Sửa');b.onclick=()=>cOpenForm(c);d.append(b)}
   return d;
 }
+const nCust=n=>n+' customer';
 function renderCust(){
-  $('tCust').textContent='Khách hàng'+(custsReady&&!custsErr?' ('+custs.length+')':'');
+  $('tCust').textContent='Customer'+(custsReady&&!custsErr?' ('+custs.length+')':'');
   refreshPeople();
   if(tab!=='cust')return;
   $('cAdd').hidden=!canEdit;
-  $('cBoard').className=cview==='board'?'on':'';$('cList').className=cview==='list'?'on':'';
+  $('cBoard').className=cview==='board'&&cwho===null?'on':'';$('cList').className=cview==='list'&&cwho===null?'on':'';
   const v=$('cView'),sum=$('cSum');v.replaceChildren();sum.replaceChildren();
-  if(custsErr){v.className='list';v.append(el('div','card','Chưa đọc được dữ liệu khách hàng. Chủ trang cần kiểm tra quyền xem trong Firebase. Mã lỗi: '+custsErr));return}
+  if(custsErr){v.className='list';v.append(el('div','card','Chưa đọc được dữ liệu customer. Chủ trang cần kiểm tra quyền xem trong Firebase. Mã lỗi: '+custsErr));return}
   if(!custsReady){v.className='list';v.append(el('div','card','Đang tải…'));return}
-  if(!custs.length){v.className='list';v.append(el('div','card',canEdit?'Chưa có khách nào. Bấm "+ Thêm khách" để bắt đầu.':'Chưa có khách nào.'));return}
-  // Tổng quan: mỗi người đang care bao nhiêu khách
-  sum.append(el('b','meta','Tổng '+custs.length+' khách:'));
-  people(custs).forEach(([k,n])=>sum.append(el('span','chip',n+' · '+custs.filter(c=>key(c.who)===k).length)));
+  if(!custs.length){v.className='list';v.append(el('div','card',canEdit?'Chưa có customer nào. Bấm "+ Thêm customer" để bắt đầu.':'Chưa có customer nào.'));return}
+  // Chọn nhân viên: bấm tên để xem những customer người đó phụ trách (bấm lại để bỏ chọn)
+  const pick=(k,name)=>{if(k===null||cwho===k){cwho=null;cwhoName=''}else{cwho=k;cwhoName=name}renderCust()};
+  const chip=(label,k,name,bad)=>{
+    const b=el('button','chip'+(bad?' bad':'')+(cwho===k?' on':''),label);
+    b.setAttribute('aria-pressed',cwho===k);b.onclick=()=>pick(k,name);sum.append(b);
+  };
+  sum.append(el('b','meta','Xem theo nhân viên:'));
+  chip('Tất cả · '+custs.length,null,'');
+  people(custs).forEach(([k,n])=>chip(n+' · '+custs.filter(c=>key(c.who)===k).length,k,n));
   const nobody=custs.filter(c=>!key(c.who)).length;
-  if(nobody)sum.append(el('span','chip bad','Chưa phân công · '+nobody));
-  const F=custs.filter(c=>!cq||[c.name,c.who,c.note].some(x=>fold(x).includes(cq))).sort(byName);
-  if(!F.length){v.className='list';v.append(el('div','card','Không tìm thấy khách phù hợp.'));return}
+  if(nobody)chip('Chưa phân công · '+nobody,'','Chưa phân công',true);
+  const F=custs.filter(c=>(cwho===null||key(c.who)===cwho)&&(!cq||[c.name,c.who,c.note].some(x=>fold(x).includes(cq)))).sort(byName);
+
+  // Xem riêng từng nhân viên
+  if(cwho!==null){
+    const total=custs.filter(c=>key(c.who)===cwho).length;
+    v.className='cperson';
+    const head=el('div','phead'),back=el('button',null,'‹ Tất cả nhân viên');back.onclick=()=>pick(null,'');
+    const t=el('div');
+    t.append(el('b','ptitle',cwhoName),el('div','meta',
+      !total?(cwho===''?'Không còn customer nào chưa có người phụ trách.':cwhoName+' chưa phụ trách customer nào.')
+      :(cwho===''?nCust(total)+' chưa có người phụ trách':cwhoName+' đang phụ trách '+nCust(total))+(cq?' · đang hiện '+F.length:'')));
+    head.append(back,t);v.append(head);
+    if(F.length){const g=el('div','cgrid');F.forEach(c=>g.append(cCard(c,true)));v.append(g)}
+    else if(total)v.append(el('div','card','Không tìm thấy customer phù hợp.'));
+    return;
+  }
+  if(!F.length){v.className='list';v.append(el('div','card','Không tìm thấy customer phù hợp.'));return}
   if(cview==='list'){v.className='list';F.forEach(c=>v.append(cCard(c)));return}
   v.className='board';
   const groups=people(custs).filter(([k])=>F.some(c=>key(c.who)===k));   // tên cột lấy theo thứ tự tạo, không đổi khi tìm kiếm
@@ -440,7 +472,9 @@ function renderCust(){
   groups.forEach(([k,name])=>{
     const mine=F.filter(c=>key(c.who)===k);
     const col=el('div','col'+(k?'':' nobody'));
-    col.append(el('b',null,name),el('div','meta',mine.length+' khách'));
+    const nm=el('button','colname',name);nm.title='Xem customer của '+name;nm.onclick=()=>pick(k,name);
+    const h=el('b');h.append(nm);
+    col.append(h,el('div','meta',nCust(mine.length)));
     mine.forEach(c=>col.append(cCard(c,true)));
     v.append(col);
   });
@@ -448,19 +482,19 @@ function renderCust(){
 function cOpenForm(c){
   cedit=c?c.id:null;csure=false;$('cForm').hidden=false;$('cMsg').textContent='';
   $('cName').value=c?c.name||'':'';$('cWho').value=c?c.who||'':'';$('cNote').value=c?c.note||'':'';
-  $('cDel').hidden=!c;$('cDel').textContent='Xoá khách này';
+  $('cDel').hidden=!c;$('cDel').textContent='Xoá customer này';
   $('cForm').scrollIntoView({block:'start'});$('cName').focus();
 }
-const cClose=()=>{$('cForm').hidden=true;cedit=null};
+const cClose=()=>{$('cForm').hidden=true;cedit=null;$('cMsg').textContent=''};
 function setTab(t){
   tab=t;
   $('pTasks').hidden=t!=='tasks';$('pCust').hidden=t!=='cust';
   [['tTasks','tasks'],['tCust','cust']].forEach(([id,n])=>{$(id).className=t===n?'on':'';t===n?$(id).setAttribute('aria-current','page'):$(id).removeAttribute('aria-current')});
-  try{history.replaceState(null,'',t==='cust'?'#khach':location.pathname+location.search)}catch(e){}
+  try{history.replaceState(null,'',t==='cust'?'#customer':location.pathname+location.search)}catch(e){}
   renderCust();
 }
 $('tTasks').onclick=()=>setTab('tasks');$('tCust').onclick=()=>setTab('cust');
-$('cBoard').onclick=()=>{cview='board';renderCust()};$('cList').onclick=()=>{cview='list';renderCust()};
+$('cBoard').onclick=()=>{cview='board';cwho=null;cwhoName='';renderCust()};$('cList').onclick=()=>{cview='list';cwho=null;cwhoName='';renderCust()};
 $('cSearch').oninput=e=>{cq=fold(e.target.value);renderCust()};
 $('cAdd').onclick=()=>cOpenForm(null);$('cCancel').onclick=cClose;
 $('cForm').onsubmit=async e=>{
@@ -468,7 +502,7 @@ $('cForm').onsubmit=async e=>{
   const d={kind:'customer',name:clean($('cName').value),who:clean($('cWho').value),note:$('cNote').value.trim(),updated:today()};
   if(!d.name)return;
   const dup=custs.find(c=>c.id!==cedit&&key(c.name)===key(d.name));
-  if(dup){$('cMsg').textContent='Khách "'+clean(dup.name)+'" đã có trong danh sách'+(clean(dup.who)?' (do '+clean(dup.who)+' phụ trách)':'')+'. Hãy bấm Sửa ở khách đó.';return}
+  if(dup){$('cMsg').textContent='Customer "'+clean(dup.name)+'" đã có trong danh sách'+(clean(dup.who)?' (do '+clean(dup.who)+' phụ trách)':'')+'. Hãy bấm Sửa ở customer đó.';return}
   $('cSave').disabled=true;
   try{
     if(cedit)await ccol.doc(cedit).update(d);
@@ -481,8 +515,9 @@ $('cDel').onclick=async()=>{
   if(!csure){csure=true;$('cDel').textContent='Bấm lần nữa để xoá hẳn';return}
   try{await ccol.doc(cedit).delete();cClose()}catch(e){cFail(e)}
 };
-if(location.hash==='#khach')tab='cust';
-addEventListener('hashchange',()=>{const t=location.hash==='#khach'?'cust':'tasks';if(t!==tab)setTab(t)});
+const isCustHash=()=>location.hash==='#customer'||location.hash==='#khach';
+if(isCustHash())tab='cust';
+addEventListener('hashchange',()=>{const t=isCustHash()?'cust':'tasks';if(t!==tab)setTab(t)});
 
 render();
 setTab(tab);
@@ -510,7 +545,7 @@ function start(){
   const closeGate=()=>{$('gate').hidden=true;$('pass').value=''};
 
   // Xem: không cần đăng nhập
-  // Khách hàng lưu chung bảng 'tasks' với việc (đánh dấu kind:'customer') để dùng luôn quyền sẵn có
+  // Customer lưu chung bảng 'tasks' với việc (đánh dấu kind:'customer') để dùng luôn quyền sẵn có
   col=db.collection('tasks');ccol=col;
   col.onSnapshot(q=>{
     const rows=q.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.created||0)-(b.created||0));
